@@ -31,7 +31,7 @@
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2025, MetaQuotes Ltd."
 #property link      "https://www.mql5.com"
-#property version   "1.02"
+#property version   "1.03"
 
 #include <Trade\Trade.mqh>
 #include "Include\CommonUtils.mqh"
@@ -64,7 +64,9 @@ input ENUM_SCOPE_MODE Scope             = Current;     // Scope
 
 //--- advanced mode inputs
 input group "Advanced Mode (Pad SL)"
-input string          PairsList         = "EURUSD,GBPUSD,USDJPY,USDCHF,USDCAD,AUDUSD,NZDUSD,EURGBP,EURJPY,EURCHF,EURCAD,EURAUD,EURNZD,GBPJPY,GBPCHF,GBPCAD,GBPAUD,GBPNZD,AUDJPY,AUDCAD,AUDCHF,AUDNZD,NZDJPY,CADJPY,CHFJPY"; // Pairs
+input string          PairsList         = "EURUSD,GBPUSD,USDJPY,USDCHF,USDCAD,AUDUSD,NZDUSD,EURGBP,EURJPY,EURCHF,EURCAD,EURAUD,EURNZD,GBPJPY,GBPCHF,GBPCAD,GBPAUD,GBPNZD,AUDJPY,AUDCAD,AUDCHF,AUDNZD,NZDJPY,NZDCAD,NZDCHF,CADJPY,CADCHF,CHFJPY"; // Pairs (all 28 majors/crosses; NZDCAD, NZDCHF, CADCHF added 2026-10-09)
+input string          SymbolPrefix      = "";          // Symbol prefix (EMPTY = names as typed)
+input string          SymbolSuffix      = "";          // Symbol suffix, e.g. .a (EMPTY = names as typed)
 input string          SpreadFile        = "broker-spread.csv"; // Spread history CSV
 input ENUM_FILE_MODE  FileMode          = ReadWrite;   // CSV access
 input double          Multiplier        = 1.0;         // Spread multiplier
@@ -114,6 +116,17 @@ int PairIndex(string sym)
 
 //+------------------------------------------------------------------+
 //| Parse the comma-separated PairsList into g_pairs / g_todayMax    |
+//|                                                                  |
+//| SymbolPrefix / SymbolSuffix are applied to every name, so the    |
+//| list itself stays bare. That is not just tidiness: MT5 caps an   |
+//| input string at about 250 characters, and 28 pairs written as    |
+//| "EURUSD.a,..." is 251 - the terminal silently truncates it mid-  |
+//| symbol and the last pair or two vanish with no error anywhere.   |
+//| Bare, the same list is 195.                                      |
+//|                                                                  |
+//| A name the broker does not offer is NAMED and skipped, so a      |
+//| wrong suffix shows up at init rather than as quiet gaps in the   |
+//| spread history weeks later.                                      |
 //+------------------------------------------------------------------+
 void ParsePairs()
   {
@@ -129,16 +142,32 @@ void ParsePairs()
       StringTrimRight(s);
       if(s == "")
          continue;
+
+      s = SymbolPrefix + s + SymbolSuffix;
+
       if(PairIndex(s) >= 0)
          continue; // dedupe
+
+      // Must exist at this broker, or the spread readings are silently zero.
+      if(!SymbolSelect(s, true))
+        {
+         PrintFormat("[SpreadHourDodger] Skipping \"%s\" - not available at this broker "
+                     "(prefix \"%s\", suffix \"%s\").",
+                     s, SymbolPrefix, SymbolSuffix);
+         continue;
+        }
 
       int idx = ArraySize(g_pairs);
       ArrayResize(g_pairs, idx + 1);
       ArrayResize(g_todayMax, idx + 1);
       g_pairs[idx]    = s;
       g_todayMax[idx] = 0;
-      SymbolSelect(s, true); // ensure quotes are available in Market Watch
      }
+
+   PrintFormat("[SpreadHourDodger] Monitoring %d pair(s) of %d listed%s", ArraySize(g_pairs), n,
+               (SymbolPrefix == "" && SymbolSuffix == "")
+               ? "" : StringFormat(" (prefix \"%s\", suffix \"%s\")",
+                                   SymbolPrefix, SymbolSuffix));
   }
 
 //+------------------------------------------------------------------+

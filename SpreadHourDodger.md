@@ -21,6 +21,14 @@ position at market rather than restoring the SL onto the wrong side.
 > Any position whose SL was removed or widened will not have its original
 > SL restored.
 
+> **WARNING:** Do not write broker suffixes into `PairsList`. MT5 caps an
+> `input string` at about **250 characters** and silently truncates anything
+> longer — no error, nothing in the journal. The 28 pairs written as
+> `EURUSD.a,GBPUSD.a,...` come to **251 characters**, so the terminal stores
+> only 245 of them, cutting mid-symbol inside `CHFJPY.a` and dropping the
+> last pair entirely. Bare, the same list is **195**, which leaves room.
+> This is what `SymbolPrefix` / `SymbolSuffix` exist for.
+
 > **WARNING:** This EA does **not** handle partial closes during spread
 > hour. In MT5 a partial close destroys the original ticket and creates a
 > new one. If a position is partially closed (by you or another EA) while
@@ -53,9 +61,23 @@ not no stop at all. Pad SL is recommended for anything you can't babysit.
 
 ### Advanced Mode (Pad SL)
 
-- **PairsList**: Comma-separated list of symbols to manage (typically ~25
-  FX pairs). This is the authority in PadSL mode: a symbol **not** in this
-  list is ignored completely, regardless of `Scope`.
+- **PairsList**: Comma-separated list of symbols to manage (all 28
+  majors/crosses by default). This is the authority in PadSL mode: a symbol
+  **not** in this list is ignored completely, regardless of `Scope`.
+  **Keep the names bare** — see the warning below.
+- **SymbolPrefix** / **SymbolSuffix**: Added to the front and back of every
+  name in `PairsList`. Empty means the names are used exactly as typed. Set
+  `SymbolSuffix` to `.a` for a broker whose symbols are `EURUSD.a`, and leave
+  `PairsList` bare. A resolved symbol the broker does not offer is **named in
+  the journal and skipped**, so a wrong suffix shows up at init:
+
+  ```
+  [SpreadHourDodger] Skipping "EURUSD.x" - not available at this broker (prefix "", suffix ".x")
+  [SpreadHourDodger] Monitoring 28 pair(s) of 28 listed (prefix "", suffix ".a")
+  ```
+
+  If those two numbers differ, something was skipped and the lines above say
+  which.
 - **SpreadFile**: CSV history filename, stored in the terminal's
   `MQL5\Files\` folder.
 - **FileMode**: `ReadWrite` (read the history and append each session's
@@ -72,6 +94,12 @@ not no stop at all. Pad SL is recommended for anything you can't babysit.
     it. The multiplier is **not** applied to the failover value.
 
 ## How Pad SL works
+
+Names from `PairsList` are resolved once at init: prefix and suffix are
+applied, duplicates dropped, and each result checked against the broker. The
+CSV then stores whatever the resolved name is, so a history recorded as
+`EURUSD` and one recorded as `EURUSD.a` are separate pairs — switching a
+broker suffix starts that pair's history again rather than inheriting it.
 
 At the **start** of spread hour, for each open position on a listed pair:
 
